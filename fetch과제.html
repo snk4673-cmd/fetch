@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>서울시 자전거 실시간 대여 현황</title>
+    <style>
+      #map {
+        width: 100%;
+        height: 400px;
+        margin-top: 2rem;
+        border: 1px solid #ccc;
+      }
+      body {
+        font-family: sans-serif;
+        padding: 2rem;
+      }
+      .info-window {
+        padding: 8px;
+        font-size: 12px;
+        line-height: 1.4;
+      }
+      .info-window strong {
+        font-size: 13px;
+      }
+    </style>
+    <script
+      type="text/javascript"
+      src="//dapi.kakao.com/v2/maps/sdk.js?appkey=ba1fcd03e7af69953b51934e4c77bff8&libraries=services"
+    ></script>
+  </head>
+  <body>
+    <div id="map"></div>
+    <script>
+      const SEOUL_API_KEY = "746c59464b616d6138334f415a574d";
+      const SEOUL_BIKE_API_URL = `http://openapi.seoul.go.kr:8088/746c59464b616d6138334f415a574d/json/bikeList/1/1000/`;
+      let map;
+      let bikeMarkers = [];
+      let bikeInfoWindows = [];
+      let autoRefreshTimer = null;
+
+      // 카카오맵 로드 후 initMap 실행
+      kakao.maps.load(initMap);
+
+      function initMap() {
+        const container = document.getElementById("map");
+        const options = {
+          center: new kakao.maps.LatLng(37.5008, 127.037),
+          level: 6,
+        };
+
+        map = new kakao.maps.Map(container, options);
+
+        // 첫 데이터 로딩
+        fetchBikeData();
+
+        // 60초마다 자동 갱신
+        autoRefreshTimer = setInterval(fetchBikeData, 60000);
+      }
+
+      // ====== 1. 자전거 대여소 데이터 불러오기 ======
+      async function fetchBikeData() {
+        try {
+          const res = await fetch(SEOUL_BIKE_API_URL);
+          if (!res.ok) {
+            throw new Error("API 응답 에러: " + res.status);
+          }
+
+          const json = await res.json();
+          const rows = json.rentBikeStatus?.row;
+          if (!rows || !Array.isArray(rows)) {
+            console.error("예상한 데이터 구조가 아닙니다.", json);
+            return;
+          }
+
+          const stations = rows.map((item) => ({
+            id: item.stationId,
+            name: item.stationName,
+            lat: parseFloat(item.stationLatitude),
+            lng: parseFloat(item.stationLongitude),
+            available: Number(item.parkingBikeTotCnt),
+            total: Number(item.rackTotCnt),
+            shared: item.shared,
+          }));
+
+          renderBikeMarkers(stations);
+        } catch (err) {
+          console.error("자전거 대여소 데이터를 가져오는 중 오류:", err);
+        }
+      }
+
+      // ====== 2. 마커 & 인포윈도우 렌더링 ======
+      function renderBikeMarkers(stations) {
+        // 2-1. 기존 마커/인포윈도우 제거
+        bikeMarkers.forEach((marker) => marker.setMap(null));
+        bikeInfoWindows.forEach((iw) => iw.close());
+        bikeMarkers = [];
+        bikeInfoWindows = [];
+
+        stations.forEach((station) => {
+          const position = new kakao.maps.LatLng(station.lat, station.lng);
+          const marker = new kakao.maps.Marker({
+            map,
+            position,
+          });
+
+          const content = `
+            <div class="info-window">
+              <strong>${station.name}</strong><br/>
+              대여소 ID: ${station.id}<br/>
+              잔여 자전거: ${station.available} / ${station.total}<br/>
+              거치율: ${station.shared || "-"}%
+            </div>
+          `;
+
+          const infoWindow = new kakao.maps.InfoWindow({
+            content,
+          });
+
+          kakao.maps.event.addListener(marker, "click", () => {
+            bikeInfoWindows.forEach((iw) => iw.close());
+            infoWindow.open(map, marker);
+          });
+
+          bikeMarkers.push(marker);
+          bikeInfoWindows.push(infoWindow);
+        });
+      }
+    </script>
+  </body>
+</html>
